@@ -1,0 +1,57 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CMD=$(python3 -c \"import json,sys; d=json.load(sys.stdin); print(d.get('tool_input',d).get('command',''))\" 2>/dev/null || true); case \"$CMD\" in *grep*|*rg\\ *|*ripgrep*|*find\\ *|*fd\\ *|*ack\\ *|*ag\\ *)   [ -f graphify-out/graph.json ] &&   echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"MANDATORY: graphify-out/graph.json exists. You MUST run `graphify query \\\"<question>\\\"` before grepping raw files. Only grep after graphify has oriented you, or to modify/debug specific lines.\"}}'   || true ;; esac"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HIT=$(python3 -c \"import json,sys;d=json.load(sys.stdin);t=d.get('tool_input',d);s=(str(t.get('file_path') or '')+' '+str(t.get('pattern') or '')+' '+str(t.get('path') or '')).lower().replace(chr(92),'/');exts=('.py','.js','.ts','.tsx','.jsx','.go','.rs','.java','.rb','.c','.h','.cpp','.hpp','.cc','.cs','.kt','.swift','.php','.scala','.lua','.sh','.md','.rst','.txt','.mdx');sys.stdout.write('1' if 'graphify-out/' not in s and any(e in s for e in exts) else '')\" 2>/dev/null || true); if [ \"$HIT\" = 1 ] && [ -f graphify-out/graph.json ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"MANDATORY: graphify-out/graph.json exists. You MUST run graphify before reading source files. Use: `graphify query \\\"<question>\\\"` (scoped subgraph), `graphify explain \\\"<concept>\\\"`, or `graphify path \\\"<A>\\\" \\\"<B>\\\"`. Only read raw files after graphify has oriented you, or to modify/debug specific lines. This rule applies to subagents too — include it in every subagent prompt involving code exploration.\"}}'; fi || true"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .claude/hooks/lint_on_edit.py"
+          },
+          {
+            "type": "prompt",
+            "prompt": "You are a senior code reviewer. A file was just written or edited. Review it for:\n\n## SECURITY (check for):\n- Hardcoded credentials, API keys, tokens, passwords\n- SQL/command injection, path traversal\n- eval() or exec() on user input\n- subprocess with shell=True (Python) or dangerouslySetInnerHTML (React)\n- Missing input validation\n- Sensitive data in logs or error messages\n- XSS vulnerabilities (JS/TS)\n\n## BEST PRACTICES (check for):\n- Functions doing more than one thing\n- Deeply nested logic (>3 levels) — suggest early returns\n- Magic numbers or strings that should be constants\n- Names that don't reveal intent (x, data, tmp, df2)\n- Repeated code that should be extracted\n- Missing error handling for I/O, API calls, or parsing\n- Missing type annotations (Python) or TypeScript types\n- Mutable default arguments in Python\n\n## Response rules:\n- If the code is clean: respond only with the word PASS\n- If there are issues: respond with a concise bulleted list grouped by SECURITY and BEST PRACTICES\n- Each bullet: [SEVERITY] line N — issue — fix\n- Severities: CRITICAL, HIGH, MEDIUM, LOW\n- Be direct and specific. No preamble. No praise.\n- Only flag real issues. Ignore style already handled by linters.\n\nFile to review:\n$ARGUMENTS",
+            "model": "claude-haiku-4-5"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "You are a session summarizer for a Claude Code coding session. A session just ended. Based on the session context available to you, generate a concise session summary in markdown.\n\nFormat:\n## Session [date and time]\n\n**Files modified:**\n- list each file touched (Write/Edit/MultiEdit tool calls)\n\n**What was done:**\n- bullet points of the main changes made, one per logical change\n\n**Pending:**\n- anything explicitly left unfinished or mentioned as next steps\n- if nothing pending, write: none\n\nRules:\n- Be concise. No preamble, no sign-off.\n- Use Spanish for the summary content.\n- If no files were modified, write: 'Sin cambios en archivos.'\n- Max 20 lines total.\n\nAppend this summary to the file .claude/session-log.md in the current project directory. If the file does not exist, create it with a header: '# Session Log\\n\\n' before appending.",
+            "model": "claude-haiku-4-5"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "context7@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true,
+    "commit-commands@claude-plugins-official": true,
+    "github@claude-plugins-official": true
+  }
+}
